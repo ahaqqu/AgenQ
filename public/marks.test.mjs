@@ -84,7 +84,9 @@ test("a harness mark is its id's first letter in the id's own hue", () => {
   expect(harnessHue("zcode")).toBe(212);
   expect(harnessHue("hermes")).toBe(26);
   expect(harnessHue("deepseek")).toBe(265);
+  expect(harnessHue("antigravity")).toBe(152);
   expect(harnessMark("zcode")).toContain(">Z<");
+  expect(harnessMark("antigravity")).toContain(">A<");
   expect(harnessMark({ harness: "hermes" })).toContain(">H<");
   // an adapter nobody has written yet gets a stable hue of its own, and a
   // session with no harness gets no mark at all

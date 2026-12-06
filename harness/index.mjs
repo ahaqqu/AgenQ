@@ -14,8 +14,9 @@ import hermes from "./hermes/index.mjs";
 import deepseek from "./deepseek/index.mjs";
 import mimocode from "./mimocode/index.mjs";
 import opencode from "./opencode/index.mjs";
+import antigravity from "./antigravity/index.mjs";
 
-const ADAPTERS = [zcode, hermes, deepseek, mimocode, opencode];
+const ADAPTERS = [zcode, hermes, deepseek, mimocode, opencode, antigravity];
 
 const byId = new Map(ADAPTERS.map((a) => [a.id, a]));
 
@@ -123,7 +124,7 @@ export async function snapshot(now = Date.now()) {
 
 // Lazy per-session detail. Falls back to null when the owning harness does
 // not offer detail (the UI hides the panel).
-export function sessionDetail(nsId_) {
+export async function sessionDetail(nsId_) {
   const adapter = adapterFor(nsId_);
   if (!adapter?.detail) return null;
   return adapter.detail(rawId(nsId_));

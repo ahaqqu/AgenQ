@@ -13,7 +13,8 @@ bun monitor.mjs --port 8765 --window-hours 12 \
   --hermes-db ~/.hermes/state.db \
   --deepseek-dir ~/.dsh \
   --mimocode-db ~/.local/share/mimocode/mimocode.db \
-  --opencode-db ~/.local/share/opencode/opencode.db
+  --opencode-db ~/.local/share/opencode/opencode.db \
+  --antigravity-dir ~/.gemini/antigravity
 ```
 
 Server-owned flags are `--port`/`--window-hours`; each harness's paths are
@@ -36,6 +37,17 @@ is staged into `--opencode-cache` (default `/tmp/agenq-opencode`); see
 [data-sources.md](data-sources.md) for why that copy is incremental rather
 than a full copy per poll. `--opencode-stats-ttl` (default 60000ms) controls
 how long `/api/stats` may reuse the dashboard answer.
+
+`--antigravity-dir` (or `ANTIGRAVITY_DIR`) points at Google DeepMind's
+Antigravity data directory, which holds `conversation_summaries.db` and the
+per-conversation `brain/<id>/…/transcript.jsonl` files. `--antigravity-db`
+and `--antigravity-cache` override the summary DB and the staging directory
+(default `$XDG_CACHE_HOME/agenq/antigravity`, else
+`~/.cache/agenq/antigravity`) independently. The summary DB is read-only;
+if SQLite cannot open it that way (a WAL with no `-shm`, a sandbox denial),
+the adapter stages a copy plus its `-wal`/`-shm` into a fresh 0700 `mkdtemp`
+directory under the cache and opens the private copy read-write so the WAL
+can be recovered — the live file is never written.
 
 ## Install variants
 

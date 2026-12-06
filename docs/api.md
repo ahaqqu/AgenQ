@@ -44,13 +44,13 @@ Each entry of `sessions` is one session object:
 | Field | Meaning |
 |---|---|
 | `id` | Namespaced session id; the key every other endpoint takes. |
-| `harness` | Harness id (`zcode`, `hermes`, `deepseek`). |
+| `harness` | Harness id (`zcode`, `hermes`, `deepseek`, `mimocode`, `opencode`, `antigravity`). |
 | `title`, `project`, `directory` | Display title, project name (last path segment) and working directory. |
 | `parentId`, `parentSessionId`, `children` | Tree edges. `parentId` and `children` are namespaced like `id`; `parentSessionId` is the raw parent id recorded in the subagent's link metadata (zcode), left unnamespaced. `roots` at the top level holds the sessions whose parent is missing (or another harness's, or windowed out). |
 | `role` | Subagent profile name for dispatched subagents (from link metadata), `null` otherwise — the UI renders a role-less session as "main" client-side. The value is passed through verbatim: the board derives each role's badge from the role's own name (its initials in a hue of its own) instead of holding a role list, so a project can rename, add or retire profiles with no client change. |
 | `model`, `thinking` | Model id and thinking level of the session's most recent request. |
 | `status` | `running`, `sleep`, `done`, `failed`, `exited`, `idle`. |
-| `live` | `true`/`false` when liveness was observed from the OS process table, `null` when the harness has no process signal. |
+| `live` | `true`/`false` when liveness was observed from the OS process table, `null` when the harness has no per-session process signal. Antigravity reports `null` while its app is alive (liveness is per install) and `false` once no `antigravity` process remains. |
 | `requests`, `inputTokens`, `outputTokens`, `cacheRead`, `cacheCreate`, `maxContext` | Usage totals across the session's requests. |
 | `firstAt`, `lastAt` | First and latest activity, epoch ms — the ⏱ duration and the active/idle decision both derive from these. |
 | `sparkline` | Input tokens per request, oldest first, capped at the last 120 points. |
@@ -106,9 +106,10 @@ harness can attribute usage.
   which would reinterpret it as UTC and shift every bucket by the host's
   offset.
 - `grain` is the finest attribution that harness's telemetry supports, and it
-  is a property of the data, not a display choice: zcode and DeepSeek Harness
-  record a timestamp per request (hour), hermes keeps only cumulative
-  per-(session, model, provider) totals with a first/last-seen pair (day).
+  is a property of the data, not a display choice: zcode, DeepSeek Harness,
+  MiMoCode, OpenCode and Antigravity record a timestamp per request (hour),
+  hermes keeps only cumulative per-(session, model, provider) totals with a
+  first/last-seen pair (day).
   A harness whose grain is coarser than the requested range contributes no
   usage rows to it — spreading one day's tokens across 24 hourly bars would
   invent detail the telemetry does not have. Its `sessions` still count.
