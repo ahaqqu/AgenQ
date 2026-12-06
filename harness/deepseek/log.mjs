@@ -41,10 +41,10 @@ export const unsupportedGeneration = (agg) => {
 const TAIL_IDLE_MS = 30_000; // a conversation buffer nobody has polled this long is dropped
 const TAIL_HARD_MAX = 12; // ...and this many are kept whatever happens
 // Decoded logs kept, coldest first. Sized so one full-history stats walk
-// (~400 session dirs on a long-lived install) stays resident instead of
-// re-decoding per visit; each entry is a folded aggregate, not the raw log,
-// so the ceiling is a memory budget in the low hundreds of MB.
-const LOG_CACHE_MAX = 512;
+// (a long-lived install can carry thousands of session dirs) stays resident
+// instead of re-decoding per visit; each entry is a folded aggregate, not the
+// raw log, so the ceiling is a memory budget in the low hundreds of MB.
+const LOG_CACHE_MAX = 2048;
 const FP_LEN = 16; // bytes of consumed-log fingerprint
 // An undecodable trailing region larger than this is corruption, not a frame
 // still being appended (DSH fsyncs one small frame per batch), so it is

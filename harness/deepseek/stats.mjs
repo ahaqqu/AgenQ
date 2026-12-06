@@ -22,7 +22,28 @@ import { emptyStats, localKeyToMs, mergeUsage, projectFromDir } from "../lib.mjs
 const YIELD_MS = 50; // event-loop budget between turns
 const yieldToLoop = () => new Promise((r) => setTimeout(r, 0));
 
+let inflight = null;
+let last = null;
+const RESULT_TTL_MS = 60_000;
+
 export async function stats() {
+  // One cold walk reads every log on disk (minutes on a long-lived install).
+  // Share it: a second stats tab must not start a second walk, and a quick
+  // refresh reuses the just-finished result.
+  if (last && Date.now() - last.at < RESULT_TTL_MS) return last.value;
+  if (inflight) return inflight;
+  inflight = compute()
+    .then((value) => {
+      last = { at: Date.now(), value };
+      return value;
+    })
+    .finally(() => {
+      inflight = null;
+    });
+  return inflight;
+}
+
+async function compute() {
   if (!zstdAvailable()) {
     throw new Error(
       "no zstd decompressor available — the deepseek adapter needs Bun's zstd API or node:zlib",

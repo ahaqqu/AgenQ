@@ -22,7 +22,9 @@ by one harness quietly rendering more.
 
 Statuses were taken from what the sources offer at the time of writing
 (zcode `~/.zcode/cli/db/db.sqlite`, hermes `~/.hermes/state.db`, DeepSeek
-Harness `~/.dsh/sessions/**/session[.vN].jsonl.zstd` + `/proc/locks`).
+Harness `~/.dsh/sessions/**/session[.vN].jsonl.zstd` + `/proc/locks`, MiMo
+Desktop's `mimocode.db`, OpenCode's `opencode.db`, and Antigravity's
+`conversation_summaries.db` + per-conversation `transcript.jsonl`).
 
 ## Board slots
 
@@ -155,3 +157,34 @@ accidental.
 | Stop action | none — `hasStop: false` | **inherent** (deliberate): one opencode process owns every session |
 | Pre-v2 data dirs | not read | a dir without `session_v2` is a different product version whose `session_message` table means something else; skipped whole rather than misread |
 
+## Antigravity
+
+| Board slot | Source | Notes |
+|---|---|---|
+| Session identity + title | `conversation_summaries.title` / `preview`; the subagent fallback is `agent_name` | **parity** |
+| Manager→subagent tree | `parent_conversation_id` + `nesting_depth` + `agent_name` | a root carries no role and reads as "main"; `agent_name` is the card's role (the swarm's own names: `reviewer`, `p4-design`, …). A worktree child keeps its own directory but inherits the root run's project |
+| Model + thinking level | `transcript.jsonl` model id on each `PLANNER_RESPONSE`, e.g. `gemini-4-neon-high` | the suffix becomes the card's `[high]`/`[medium]`/`[low]`; the model field keeps the base id. The model can change mid-conversation, so the latest model step wins |
+| Project / directory | `workspace_uris` (JSON array of `file://` URIs) | first URI → directory; the root conversation's workspace basename → project. `~/.gemini/antigravity/worktrees/<root>/…` children inherit the root project |
+| Request count | count of `PLANNER_RESPONSE` records carrying `input_tokens`/`output_tokens` | **parity** |
+| Token totals (in/out/cache) | summed per model step | the wire has `input_tokens` (uncached) + `cache_read_tokens` + `output_tokens`; the board reports input = input + cache-read so cache-hit% is comparable. The transcript has no cache-write or thinking-token split, so `cacheCreate`/`reasoningTokens` are 0 |
+| Sparkline (tokens/request) | exact per-request prompt (`input_tokens + cache_read_tokens`) | **parity with zcode** |
+| Context used (maxContext) | exact: biggest single-request prompt | **parity with zcode**. Antigravity models in this install report a 512k window; the card still draws the board's shared 200k cliff by design |
+| Context window | not read — the IDE's trajectory DB carries `max_context_tokens` | **deliberately dropped** for the same reason as every other adapter: cards measure against one 200k constant |
+| Status running/sleep | `conversation_summaries.status` (`CASCADE_RUN_STATUS_RUNNING`/`IDLE`) + transcript recency (5 min) | **parity**; a `RUNNING` summary wins even if its last timestamp is older (the harness's own run flag), while a bare `RUNNING` last step only counts as running within the 5-minute window — a crashed turn can leave one behind |
+| Liveness / exited | `/proc` scan for the `antigravity` Electron process | **inherent limitation**: liveness is per install, not per conversation. With the app alive `live` is `null` (unknown); with no app process every running/sleeping conversation reads `exited`. There is no per-conversation lock, pid or lease to read |
+| Live duration | first transcript step → last transcript step (summary timestamps as fallback) | **parity** — `firstAt`/`lastAt`, computed client-side |
+| Stop action | none — `hasStop: false` | **inherent** (deliberate): conversations live inside the Electron app |
+| Done vs failed | newest `ERROR`/`INVALID` tool result or `ERROR_MESSAGE` step, cleared by a later successful model step (step-index order, because timestamps have second precision) | **parity**; a recovered quota error stops being a standing failure |
+| Tool ticker / last tool | `tool_calls` on `PLANNER_RESPONSE`, paired in order with the following `GENERIC`/`ERROR_MESSAGE` result | status and output bytes come from the result; exit code is parsed from `Command exited with code N.` when present. A pending result shows `running` |
+| Todos | none — the transcript has no todo/plan record | **recoverable, not read**: the protobuf trajectory has plan step types and `brain/` holds plan artifacts; neither is a stable board source today, so the cell stays empty rather than inventing tasks |
+| Thinking | `thinking` on `PLANNER_RESPONSE` | **parity**; display-sized `transcript.jsonl` truncates long blocks (`truncated_fields`), and the detail panel re-reads `transcript_full.jsonl` only for that latest block |
+| Diff summary | not read | **recoverable**: the IDE's trajectory stores file-change steps, but the transcript has no addition/deletion totals; the detail panel's diff slot stays hidden |
+| Live conversation | `transcript.jsonl` ordered by `step_index`, cursor `a:<step_index>` | **parity**; user prompts are unwrapped from `<USER_REQUEST>…</USER_REQUEST>`, the manager's assignment (`SYSTEM_MESSAGE`) is shown as the subagent's first task prompt, other `SYSTEM_MESSAGE`/`CHECKPOINT`/tool-result records are not rendered as chat, and tool chips carry the call arguments. First load is the last 400 steps; the cursor is the last record actually returned, so a capped poll resumes without a gap |
+| Subagent descriptions | the manager's `SYSTEM_MESSAGE` assignment (or the first `USER_INPUT` step), one line | the parent's assignment becomes the card's description; the role badge comes from `agent_name` |
+| Archived/deleted conversations | deleted is gone; there is no archive flag | the summary index and transcript are independent files, and both are read from disk |
+
+Antigravity's **protobuf trajectory** (`conversations/<id>.db`) is deliberately
+not read: the IDL carries richer metadata, but it is version-coupled and the
+IDE's own JSONL transcript already has the board's vocabulary. The summary DB
+is the only SQLite file opened; a failed read-only open is retried against a
+staged copy, never against the live file with writes.

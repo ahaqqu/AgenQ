@@ -57,13 +57,19 @@ function gatherDb() {
       SELECT session_id, input_tokens, started_at
       FROM model_usage ORDER BY started_at`);
 
-    // model + thinking level of each session's most recent request (ties →
-    // both rows, map insertion order makes the later one win, which is harmless)
+    // model + thinking level of each session's most recent request. A
+    // correlated `MAX(completed_at)` per row is O(rows × session) on a large
+    // model_usage table (a 2 GB ZCode history took 15s per poll); the window
+    // function is a single ordered pass and produces the same one row per
+    // session (ties → the later rowid wins).
     const models = run("models", `
       SELECT session_id, model_id, variant AS thinking
-      FROM model_usage mu
-      WHERE completed_at = (SELECT MAX(completed_at) FROM model_usage x
-                            WHERE x.session_id = mu.session_id)`);
+      FROM (
+        SELECT session_id, model_id, variant,
+               ROW_NUMBER() OVER (PARTITION BY session_id
+                                  ORDER BY completed_at DESC, rowid DESC) AS rn
+        FROM model_usage
+      ) WHERE rn = 1`);
 
     const errors = run("errors", `
       SELECT session_id, error_type, error_message, completed_at

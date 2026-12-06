@@ -2,7 +2,7 @@
 
 AgenQ is harness-agnostic: any tool that runs AI coding sessions and leaves
 telemetry on disk can appear on the board. A **harness adapter** teaches the
-monitor how one such tool — ZCode, Hermes, DeepSeek Harness, MiMo Desktop and OpenCode today — exposes:
+monitor how one such tool — ZCode, Hermes, DeepSeek Harness, MiMo Desktop, OpenCode and Antigravity today — exposes:
 
 1. a **state snapshot**: every session, its tokens, status, todos, errors and
    its place in the manager→subagent tree (poll, ~1.5s cadence),
@@ -32,7 +32,9 @@ export default {
 
   // Cursor-resumable messages for one session id (unprefixed namespace).
   // after === null means first load (tail the last N rows, oldest first);
-  // otherwise after is the "mseq:pseq" string previously returned in cursor.
+  // otherwise after is the opaque cursor string previously returned (zcode
+  // "z:<mseq>:<pseq>", Antigravity "a:<step>", …); parseCursor() in
+  // ../lib.mjs is the shared decoder.
   // Returns { title, cursor, items:[{kind, role, text?, tool?, input?, at}] }.
   // sessionIds are namespaced by the registry before they reach you.
   async messages(id, after) { ... },
@@ -129,7 +131,10 @@ Additive per-row fields are allowed and the UI ignores ones it does not know.
 The DeepSeek adapter currently fills `live` (boolean: the harness's own write
 lease says a process holds the session — the UI dims a failed row whose run
 exited), `description` (the subagent's own descriptor label, shown as the
-card's task line) and `exitCode` inside `lastTool`.
+card's task line) and `exitCode` inside `lastTool`. Antigravity fills `live`
+too, but only per install: `null` while its Electron app is alive and `false`
+once no `antigravity` process remains, because the harness records no
+per-conversation process lease.
 
 An adapter reports no context window. Every card measures its fill and draws
 its sparkline cliff against the same 200k constant (`CTX_LIMIT` in
@@ -197,7 +202,12 @@ table rather than a process scan. `harness/opencode/` is the reference for a
 harness with **more than one install on one machine** (every candidate mounts,
 not just the first) whose DB sits on a foreign filesystem — `stage.mjs` keeps a
 local copy that refreshes only the WAL, since SQLite WAL will not read over a
-`/mnt` mount.
+`/mnt` mount. `harness/antigravity/` is the reference for a **split telemetry
+shape**: a small SQLite summary index for the session list/tree, and one plain
+append-only JSONL transcript per conversation for steps, tokens and chat. The
+transcript is read incrementally (`transcript.mjs`), parsed lazily for the
+detail/feed endpoints (`lines.mjs`), and the summary DB falls back to a staged
+copy when a read-only open cannot recover its WAL.
 
 How much board data each harness can supply — and what is inherently vs only
 currently missing — is tracked in [docs/harness-data-parity.md](../docs/harness-data-parity.md).
