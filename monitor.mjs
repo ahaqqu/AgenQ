@@ -124,7 +124,7 @@ function startServer(port) {
       const detail = url.pathname.match(/^\/api\/session\/([^/]+)\/detail$/);
       if (detail && req.method === "GET") {
         try {
-          const d = sessionDetail(decodeURIComponent(detail[1]));
+          const d = await sessionDetail(decodeURIComponent(detail[1]));
           if (!d) return Response.json({ error: "no detail for this session" }, { status: 404 });
           return Response.json(d);
         } catch (e) {

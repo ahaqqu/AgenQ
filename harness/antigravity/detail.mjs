@@ -6,7 +6,7 @@ import { CONV_TAIL, head, parseCursor, tail } from "../lib.mjs";
 import { errorText, lineToItems, mapStepStatus, oneLine } from "./transcript.mjs";
 import { loadLines } from "./lines.mjs";
 import { loadSummaries } from "./summaries.mjs";
-import { uriToPath } from "./snapshot.mjs";
+import { uriToPath } from "./paths.mjs";
 
 const CURSOR_PREFIX = "a";
 const DETAIL_THINK_CAP = 600;
@@ -42,8 +42,13 @@ function summaryTitle(id) {
   }
 }
 
-export function sessionDetail(id) {
-  const lines = loadLines(id);
+// This is a one-shot view, not a second fold: the board aggregate is bounded
+// (60 tool chips, no per-turn history) and deliberately does not retain the
+// latest thinking text, current-call arguments or the last five turns, so
+// rescanning the cached lines here is cheaper than growing every poll's
+// aggregate for a panel one user may open.
+export async function sessionDetail(id) {
+  const lines = await loadLines(id);
   let currentTool = null;
   let toolPos = -1;
   let toolCount = 0;
@@ -142,7 +147,7 @@ export function sessionDetail(id) {
   // full copy has the same step_index and the rest of the text.
   if (thinking && thinkPos >= 0 && Array.isArray(lines[thinkPos].truncated_fields) &&
       lines[thinkPos].truncated_fields.includes("thinking")) {
-    const full = loadLines(id, { full: true });
+    const full = await loadLines(id, { full: true });
     const same = full.find((l) => l.step_index === lines[thinkPos].step_index);
     if (same?.thinking) thinking = { ...thinking, text: tail(same.thinking, DETAIL_THINK_CAP) };
   }
@@ -177,8 +182,8 @@ export function sessionDetail(id) {
 
 // ---------- live conversation (the /conversation.html feed) ----------
 
-export function messages(id, after) {
-  const lines = loadLines(id);
+export async function messages(id, after) {
+  const lines = await loadLines(id);
   const at = parseCursor(after, CURSOR_PREFIX);
   const afterIdx = at?.[0] ?? null;
 
@@ -204,9 +209,9 @@ export function messages(id, after) {
   // A cursor past the end is as unusable as a foreign one: fall back to the
   // last record so the tab recovers instead of replaying nothing forever.
   const cursorIdx = Number(lastSelected?.step_index ?? lines[lines.length - 1]?.step_index);
-  const cursor = Number.isFinite(cursorIdx)
-    ? `${CURSOR_PREFIX}:${cursorIdx}`
-    : after ?? null;
+  // Never echo an unusable/foreign cursor back: the tab would replay it
+  // forever instead of recovering at the tail.
+  const cursor = Number.isFinite(cursorIdx) ? `${CURSOR_PREFIX}:${cursorIdx}` : null;
 
   const title =
     summaryTitle(id) ||

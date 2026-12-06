@@ -21,7 +21,7 @@ export default {
     return snapshot(now);
   },
 
-  detail(id) {
+  async detail(id) {
     return sessionDetail(id);
   },
 

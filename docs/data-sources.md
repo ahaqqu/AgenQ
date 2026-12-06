@@ -149,13 +149,14 @@ Antigravity keeps a small SQLite **summary index** beside one plain JSONL
 projection and already carries the token counts and tool records the board
 needs, so the adapter deliberately does **not** open the protobuf
 `conversations/<id>.db` trajectories. It folds only the bytes appended since
-the last poll, and the aggregate is cached per conversation.
+the last poll, and the aggregate is cached per conversation in a bounded LRU.
 
 The summary DB is opened read-only. When that fails — a WAL header with no
 `-shm` sidecar, a sandbox denial, a half-written file — the adapter stages a
-private copy of the DB with its `-wal`/`-shm` under
-`--antigravity-cache` (default `/tmp/agenq-antigravity`) and opens the copy
-read-write so SQLite can recover the log. The native path stays the default.
+private copy of the DB with its `-wal`/`-shm` in a fresh 0700 `mkdtemp`
+directory under `--antigravity-cache` (default `$XDG_CACHE_HOME/agenq/antigravity`,
+else `~/.cache/agenq/antigravity`) and opens the copy read-write so SQLite can
+recover the log. The native path stays the default.
 
 Token wire shape in the transcript: `input_tokens` excludes cache reads,
 `cache_read_tokens` is separate, and `output_tokens` is the IDE's reported

@@ -7,13 +7,28 @@
 // copy under cfg.cacheDir and open that read-write so SQLite can recover the
 // WAL. Failures degrade to an empty session list, never a thrown poll.
 import { Database } from "bun:sqlite";
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { rows } from "../lib.mjs";
 import { cfg } from "./config.mjs";
 
 const SIDECARS = ["", "-wal", "-shm"];
 
+// One private 0700 directory per process. A shared/predictable path under
+// /tmp is a symlink/TOCTOU target on a multi-user machine; mkdtemp gives a
+// random name and mode 0700 even when the cache root is a user cache.
+let stageDir = null;
+let lastLoggedError = null;
+
+function logStageError(detail) {
+  if (detail === lastLoggedError) return;
+  lastLoggedError = detail;
+  console.error(`[antigravity] ${detail}`);
+}
+
+// The summary columns are RFC3339 strings on current builds; some builds may
+// hand back epoch seconds or milliseconds. lib's s2ms() always assumes seconds,
+// so it cannot be used for the numeric branch without multiplying milliseconds by 1000.
 function parseTime(v) {
   if (v == null || v === "") return null;
   if (typeof v === "number") return v > 1e12 ? v : Math.round(v * 1000);
@@ -22,8 +37,16 @@ function parseTime(v) {
 }
 
 function stageCopy() {
-  mkdirSync(cfg.cacheDir, { recursive: true });
-  const dest = join(cfg.cacheDir, "conversation_summaries.db");
+  mkdirSync(cfg.cacheDir, { recursive: true, mode: 0o700 });
+  // A cache dir that resolves to the live data dir could overwrite the live
+  // DB or its sidecars. Reject it; the warning is generic to the client.
+  const liveDir = realpathSync(dirname(cfg.summariesDb));
+  const cacheReal = realpathSync(cfg.cacheDir);
+  if (liveDir === cacheReal) {
+    throw new Error("--antigravity-cache must differ from the Antigravity data directory");
+  }
+  stageDir ??= mkdtempSync(join(cfg.cacheDir, "stage-"));
+  const dest = join(stageDir, "conversation_summaries.db");
   for (const suffix of SIDECARS) {
     const src = cfg.summariesDb + suffix;
     // A stale sidecar from a previous stage would be applied to the fresh DB;
@@ -48,9 +71,15 @@ export function openSummaries() {
       const db = new Database(stageCopy());
       return { db, error: null, staged: true };
     } catch (staged) {
+      // Keep the detailed path/exception server-side; the board's warning
+      // payload is client-visible and must not leak local filesystem data.
+      logStageError(
+        `conversation_summaries.db unreadable: ${native?.message ?? native}; ` +
+          `staged copy failed: ${staged?.message ?? staged}`,
+      );
       return {
         db: null,
-        error: `conversation_summaries.db unreadable (${native?.message ?? native}; staged copy: ${staged?.message ?? staged})`,
+        error: "conversation_summaries.db unreadable (staged copy unavailable)",
         staged: false,
       };
     }

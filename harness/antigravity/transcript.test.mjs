@@ -8,7 +8,9 @@ import {
   assignmentFromSystem, cleanUserText, emptyAgg, foldLine, lineToItems,
   mapStepStatus, refreshTranscript, splitModel,
 } from "./transcript.mjs";
-import { assemble, statusFor, uriToPath } from "./snapshot.mjs";
+import { assemble, statusFor } from "./snapshot.mjs";
+import { uriToPath } from "./paths.mjs";
+import { takeLines } from "./stream.mjs";
 import { messages, sessionDetail } from "./detail.mjs";
 
 const line = (o) => ({ created_at: "2026-01-02T03:04:05Z", status: "DONE", source: "MODEL", ...o });
@@ -89,13 +91,24 @@ test("a stale RUNNING transcript line sleeps; an ERROR_MESSAGE result is an erro
   const agg = emptyAgg();
   agg.lastLineStatus = "RUNNING";
   agg.lastAt = now - 10 * 60_000;
+  agg.lastLineAt = now - 10 * 60_000;
   const row = { status: "CASCADE_RUN_STATUS_IDLE", lastModified: now - 10 * 60_000, killed: false };
   expect(statusFor(row, agg, now, true)).toBe("sleep");
+  const summaryRunning = { ...row, status: "CASCADE_RUN_STATUS_RUNNING" };
+  expect(statusFor(summaryRunning, agg, now, true)).toBe("running");
   const items = lineToItems(
     line({ step_index: 1, type: "PLANNER_RESPONSE", tool_calls: [{ name: "run_command", args: { CommandLine: "ls" } }] }),
     { type: "ERROR_MESSAGE", status: "DONE" },
   );
   expect(items.find((i) => i.kind === "tool").status).toBe("error");
+});
+
+test("the shared line splitter bounds an unterminated record", () => {
+  const state = { partial: "" };
+  const r = takeLines(state, '{"a":1}\n{"unterminated":', { partialMax: 4 });
+  expect(r.lines).toEqual(['{"a":1}']);
+  expect(r.overflow).toBe(true);
+  expect(state.partial).toBe("");
 });
 
 test("the transcript reader consumes complete lines only, once", () => {
@@ -160,9 +173,9 @@ test("window, tree and project rules: worktree children inherit the run's projec
   expect(out.roots).toEqual(["root"]);
 });
 
-test("a path-like conversation id degrades to empty, not a file read", () => {
-  expect(messages("../../etc/passwd", null)).toEqual({ title: null, cursor: null, items: [] });
-  expect(sessionDetail("../x").tokens.requests).toBe(0);
+test("a path-like conversation id degrades to empty, not a file read", async () => {
+  expect(await messages("../../etc/passwd", null)).toEqual({ title: null, cursor: null, items: [] });
+  expect((await sessionDetail("../x")).tokens.requests).toBe(0);
 });
 
 test("workspace URIs become paths", () => {

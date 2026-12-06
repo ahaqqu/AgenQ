@@ -18,6 +18,7 @@ import {
   CONV_INPUT_CAP, CONV_TEXT_CAP, CONV_THINK_CAP,
   head, localHourStart, tail,
 } from "../lib.mjs";
+import { takeLines } from "./stream.mjs";
 
 const SPARK_MAX = 120;
 const TICKER_KEEP = 60;
@@ -341,19 +342,25 @@ export function refreshTranscript(entry, path, { drain = false } = {}) {
   return entry;
 }
 
+/** Fold already-parsed transcript records; the pure half of the reader. */
+export function foldLines(agg, lines) {
+  for (const line of lines) foldLine(agg, line);
+  return agg;
+}
+
 function consume(entry, text) {
   if (!text) return;
-  const parts = (entry.partial + text).split("\n");
-  entry.partial = parts.pop() ?? "";
-  for (const raw of parts) {
-    const s = raw.trim();
-    if (!s) continue;
+  const { lines, overflow } = takeLines(entry, text);
+  if (overflow) entry.agg.parseErrors++;
+  const parsed = [];
+  for (const s of lines) {
     try {
-      foldLine(entry.agg, JSON.parse(s));
+      parsed.push(JSON.parse(s));
     } catch {
       entry.agg.parseErrors++;
     }
   }
+  foldLines(entry.agg, parsed);
 }
 
 /** One transcript record → conversation-feed items. `next` is the following

@@ -19,13 +19,19 @@ export function antigravityRunning() {
     cached = { at: now, value: false };
     return false;
   }
+  const uid = typeof process.getuid === "function" ? process.getuid() : null;
   for (const name of names) {
     if (!/^\d+$/.test(name)) continue;
     try {
-      if (readFileSync(`/proc/${name}/comm`, "utf8").trim() === "antigravity") {
-        value = true;
-        break;
+      if (readFileSync(`/proc/${name}/comm`, "utf8").trim() !== "antigravity") continue;
+      if (uid != null) {
+        // Another local user running a same-named process must not make this
+        // user's sessions look alive.
+        const owner = /^Uid:\s+(\d+)/m.exec(readFileSync(`/proc/${name}/status`, "utf8"))?.[1];
+        if (owner == null || Number(owner) !== uid) continue;
       }
+      value = true;
+      break;
     } catch {
       // process exited between readdir and read
     }

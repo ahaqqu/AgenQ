@@ -124,7 +124,7 @@ export async function snapshot(now = Date.now()) {
 
 // Lazy per-session detail. Falls back to null when the owning harness does
 // not offer detail (the UI hides the panel).
-export function sessionDetail(nsId_) {
+export async function sessionDetail(nsId_) {
   const adapter = adapterFor(nsId_);
   if (!adapter?.detail) return null;
   return adapter.detail(rawId(nsId_));

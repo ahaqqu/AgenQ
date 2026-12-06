@@ -6,6 +6,7 @@ import { cfg, TRANSCRIPT_NAME } from "./config.mjs";
 import { emptyAgg, refreshTranscript } from "./transcript.mjs";
 
 const entries = new Map();
+const MAX_ENTRIES = 512; // LRU bound: a long-lived monitor must not retain every conversation
 
 /** A raw conversation id arrives from the URL; it becomes a path segment, so
  *  reject separators/dots-first the way the DSH adapter does. */
@@ -23,8 +24,11 @@ export function transcriptPath(id) {
 export function aggregateFor(id, { drain = false } = {}) {
   const path = transcriptPath(id);
   if (!path) return emptyAgg();
-  const next = refreshTranscript(entries.get(id) ?? null, path, { drain });
+  const prev = entries.get(id) ?? null;
+  if (prev) entries.delete(id); // re-insert below: Map order is the LRU order
+  const next = refreshTranscript(prev, path, { drain });
   entries.set(id, next);
+  while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value);
   return next.agg;
 }
 

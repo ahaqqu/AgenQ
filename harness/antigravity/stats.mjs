@@ -5,17 +5,30 @@
 // only the merge/rollup is specific to this page.
 import { emptyStats, mergeUsage } from "../lib.mjs";
 import { aggregateFor } from "./state.mjs";
-import { projectContext } from "./snapshot.mjs";
+import { projectContext } from "./paths.mjs";
 import { loadSummaries } from "./summaries.mjs";
 
+const YIELD_MS = 50; // event-loop budget between conversations
+const yieldToLoop = () => new Promise((r) => setTimeout(r, 0));
+
 let cache = null;
+let inflight = null;
 const TTL_MS = 60_000;
 
 export async function stats() {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.value;
-  const value = compute();
-  cache = { at: Date.now(), value };
-  return value;
+  // Share one cold walk: a second stats tab must not start a second pass, and
+  // the board's poll gets a turn between conversations (see yieldToLoop).
+  if (inflight) return inflight;
+  inflight = compute()
+    .then((value) => {
+      cache = { at: Date.now(), value };
+      return value;
+    })
+    .finally(() => {
+      inflight = null;
+    });
+  return inflight;
 }
 
 /** Test seam: drop the memoized answer. */
@@ -23,7 +36,7 @@ export function resetStats() {
   cache = null;
 }
 
-function compute() {
+async function compute() {
   const { rows, error } = loadSummaries();
   if (error) throw new Error(error);
   if (!rows.length) return emptyStats("hour");
@@ -33,8 +46,13 @@ function compute() {
   const sessions = [];
   let from = Infinity;
   let to = 0;
+  let lastWorkAt = Date.now();
 
   for (const row of rows) {
+    if (Date.now() - lastWorkAt >= YIELD_MS) {
+      await yieldToLoop();
+      lastWorkAt = Date.now();
+    }
     const agg = aggregateFor(row.id, { drain: true });
     const project = ctx.projectOf(row);
     for (const u of agg.usageByHour.values()) {

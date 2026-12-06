@@ -42,11 +42,12 @@ how long `/api/stats` may reuse the dashboard answer.
 Antigravity data directory, which holds `conversation_summaries.db` and the
 per-conversation `brain/<id>/…/transcript.jsonl` files. `--antigravity-db`
 and `--antigravity-cache` override the summary DB and the staging directory
-(default `/tmp/agenq-antigravity`) independently. The summary DB is read-only;
+(default `$XDG_CACHE_HOME/agenq/antigravity`, else
+`~/.cache/agenq/antigravity`) independently. The summary DB is read-only;
 if SQLite cannot open it that way (a WAL with no `-shm`, a sandbox denial),
-the adapter stages a copy plus its `-wal`/`-shm` into the cache and opens the
-private copy read-write so the WAL can be recovered — the live file is never
-written.
+the adapter stages a copy plus its `-wal`/`-shm` into a fresh 0700 `mkdtemp`
+directory under the cache and opens the private copy read-write so the WAL
+can be recovered — the live file is never written.
 
 ## Install variants
 

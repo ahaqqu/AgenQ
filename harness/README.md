@@ -181,6 +181,8 @@ registry only namespaces them.
    The board derives each origin mark (boxed letter, e.g. `Z`, `H`, in a
    per-harness accent color) from the harness id automatically — nothing to
    configure; the contract's optional `letter` field can override the letter.
+   A known id can also get a hand-picked accent in `public/marks.js`, but that
+   is optional: an unknown id gets a stable hashed color with no client edit.
 2. Register it in `harness/index.mjs`.
 3. If it has a stop action, implement `stopRun` and set `hasStop: true`.
 4. If it keeps history worth charting (anything with timestamps), implement

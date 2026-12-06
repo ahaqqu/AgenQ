@@ -16,6 +16,7 @@ export function parseArgs(argv, env = process.env) {
     take("--antigravity-dir") ??
     env.ANTIGRAVITY_DIR ??
     join(homedir(), ".gemini", "antigravity");
+  const cacheHome = env.XDG_CACHE_HOME || join(homedir(), ".cache");
   return {
     // the server's own --port is monitor.mjs's business
     windowHours: Number(take("--window-hours") ?? 12),
@@ -24,7 +25,10 @@ export function parseArgs(argv, env = process.env) {
     brainDir: join(dir, "brain"),
     // staging copies live here when the live DB cannot be opened read-only
     // (WAL with no -shm, a sandbox that denies the native path, …)
-    cacheDir: take("--antigravity-cache") ?? env.ANTIGRAVITY_CACHE_DIR ?? join("/tmp", "agenq-antigravity"),
+    cacheDir:
+      take("--antigravity-cache") ??
+      env.ANTIGRAVITY_CACHE_DIR ??
+      join(cacheHome, "agenq", "antigravity"),
   };
 }
 

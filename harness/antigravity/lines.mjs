@@ -1,12 +1,15 @@
 // Lazy line cache for the two per-session endpoints (detail + conversation).
 // The snapshot folds the same transcript incrementally into counters; this
 // cache keeps parsed records only for conversations a user actually opened,
-// capped so a long-lived tab cannot grow without bound.
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+// capped so a long-lived tab cannot grow without bound. Reads are async here
+// because request handlers can yield between chunks; the board's 1.5s fold
+// uses the sync reader and both share takeLines() for line framing.
+import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { cfg, TRANSCRIPT_FULL_NAME } from "./config.mjs";
 import { isConversationId, transcriptPath } from "./state.mjs";
+import { takeLines } from "./stream.mjs";
 
 const READ_CHUNK = 4 * 1024 * 1024;
 const CACHE_MAX = 3;
@@ -32,7 +35,7 @@ function evict() {
 
 /** All parsed records in a conversation transcript, in file order. `full`
  *  selects transcript_full.jsonl (falls back to the display copy). */
-export function loadLines(id, { full = false } = {}) {
+export async function loadLines(id, { full = false } = {}) {
   const path = transcriptFile(id, full);
   if (!path) return [];
   const key = (full ? "full:" : "std:") + id;
@@ -41,7 +44,7 @@ export function loadLines(id, { full = false } = {}) {
 
   let st;
   try {
-    st = statSync(path);
+    st = await stat(path);
   } catch {
     if (full) return loadLines(id, { full: false });
     c.used = ++tick;
@@ -57,30 +60,28 @@ export function loadLines(id, { full = false } = {}) {
     c.lines = [];
   }
   if (st.size > c.offset) {
-    let fd;
+    let fh;
     try {
-      fd = openSync(path, "r");
+      fh = await open(path, "r");
     } catch {
-      fd = null;
+      fh = null;
     }
-    if (fd != null) {
+    if (fh != null) {
       try {
         while (c.offset < st.size) {
           const want = Math.min(READ_CHUNK, st.size - c.offset);
           const buf = Buffer.allocUnsafe(want);
           let got = 0;
           while (got < want) {
-            const n = readSync(fd, buf, got, want - got, c.offset + got);
-            if (!n) break;
-            got += n;
+            const { bytesRead } = await fh.read(buf, got, want - got, c.offset + got);
+            if (!bytesRead) break;
+            got += bytesRead;
           }
           if (!got) break;
           c.offset += got;
-          const parts = (c.partial + c.decoder.write(buf.subarray(0, got))).split("\n");
-          c.partial = parts.pop() ?? "";
-          for (const raw of parts) {
-            const s = raw.trim();
-            if (!s) continue;
+          const { lines, overflow } = takeLines(c, c.decoder.write(buf.subarray(0, got)));
+          if (overflow) c.dropped = (c.dropped ?? 0) + 1;
+          for (const s of lines) {
             try {
               c.lines.push(JSON.parse(s));
             } catch {
@@ -89,7 +90,7 @@ export function loadLines(id, { full = false } = {}) {
           }
         }
       } finally {
-        closeSync(fd);
+        await fh.close();
       }
       if (c.lines.length > LINE_MAX) c.lines.splice(0, c.lines.length - LINE_MAX);
     }

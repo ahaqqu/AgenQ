@@ -2,8 +2,8 @@
 // conversation_summaries.db, everything else from the per-conversation
 // JSONL transcripts (transcript.mjs). Pure assembly is separated from I/O so
 // the tree/status/window rules can be tested without a live IDE.
-import { fileURLToPath } from "node:url";
-import { keepInWindow, projectFromDir } from "../lib.mjs";
+import { keepInWindow } from "../lib.mjs";
+import { projectContext } from "./paths.mjs";
 import { ACTIVE_MS, WINDOW_MS } from "./config.mjs";
 import { aggregateFor } from "./state.mjs";
 import { emptyAgg, oneLine } from "./transcript.mjs";
@@ -11,70 +11,7 @@ import { loadSummaries } from "./summaries.mjs";
 import { antigravityRunning } from "./procs.mjs";
 
 const TICKER_LIMIT = 80;
-
-/** file:///home/me/proj → /home/me/proj; already-plain paths pass through. */
-export function uriToPath(uri) {
-  const s = String(uri ?? "").trim();
-  if (!s) return null;
-  if (s.startsWith("file://")) {
-    try {
-      return fileURLToPath(s);
-    } catch {
-      try {
-        return decodeURIComponent(s.slice("file://".length));
-      } catch {
-        return s.slice("file://".length);
-      }
-    }
-  }
-  return s;
-}
-
-/** Resolve each conversation's own directory and its run's project. */
-export function projectContext(rows) {
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const dirOf = new Map();
-  for (const r of rows) {
-    const own = (r.workspaces ?? [])
-      .filter((u) => typeof u === "string")
-      .map(uriToPath)
-      .find(Boolean) ?? null;
-    dirOf.set(r.id, own);
-  }
-  const rootOf = (row) => {
-    let cur = row;
-    const seen = new Set();
-    while (cur.parentId && byId.has(cur.parentId) && !seen.has(cur.id)) {
-      seen.add(cur.id);
-      cur = byId.get(cur.parentId);
-    }
-    return cur;
-  };
-  const projectByRoot = new Map();
-  const projectByGroup = new Map();
-  for (const r of rows) {
-    const root = rootOf(r);
-    if (root.id !== r.id) continue;
-    const p = projectFromDir(dirOf.get(r.id)) ?? null;
-    projectByRoot.set(r.id, p);
-    if (r.projectId && p && !projectByGroup.has(r.projectId)) projectByGroup.set(r.projectId, p);
-  }
-  const projectOf = (row) => {
-    const root = rootOf(row);
-    return (
-      projectByRoot.get(root.id) ??
-      (row.projectId ? projectByGroup.get(row.projectId) : null) ??
-      projectFromDir(dirOf.get(row.id)) ??
-      null
-    );
-  };
-  const directoryOf = (row) => {
-    if (dirOf.get(row.id)) return dirOf.get(row.id);
-    const root = rootOf(row);
-    return dirOf.get(root.id) ?? null;
-  };
-  return { dirOf, rootOf, projectOf, directoryOf };
-}
+const YIELD_MS = 50; // event-loop budget between conversations during a poll
 
 /** A conversation is failed only while its last error has not been followed
  *  by a successful model turn; a recovered quota error is not a failure. */
@@ -92,15 +29,14 @@ function standingError(agg) {
 export function statusFor(row, agg, now, appRunning) {
   const lastAt = Math.max(agg?.lastAt ?? 0, row.lastModified ?? 0);
   const runningBySummary = row.status === "CASCADE_RUN_STATUS_RUNNING";
-  // A summary RUNNING flag is authoritative; a transcript's RUNNING line is
-  // only trusted while it is recent (a crashed turn can leave one behind).
-  const runningByTrace =
-    agg?.lastLineStatus === "RUNNING" && now - lastAt <= ACTIVE_MS;
   const failed = Boolean(standingError(agg));
   let status;
   if (row.killed) status = "done";
   else if (failed) status = "failed";
-  else if (runningBySummary || runningByTrace) status = "running";
+  else if (runningBySummary) status = "running";
+  // A RUNNING transcript line is already folded into agg.lastAt; a separate
+  // trace branch would be subsumed by this recency check and could only make
+  // stale summaries look alive. Keep the harness's RUNNING flag authoritative.
   else if (lastAt && now - lastAt <= ACTIVE_MS) status = "running";
   else if (lastAt) status = "sleep";
   else status = "idle";
@@ -226,8 +162,15 @@ export async function snapshot(now = Date.now()) {
   }));
   const keep = keepInWindow(prelim, cutoff);
   let parseErrors = 0;
+  let lastWorkAt = Date.now();
   for (const row of rows) {
     if (!keep.has(row.id)) continue;
+    // One conversation's appended chunk can be a few MB; yield between
+    // conversations so a busy install does not freeze the board or a tab.
+    if (Date.now() - lastWorkAt >= YIELD_MS) {
+      await new Promise((r) => setTimeout(r, 0));
+      lastWorkAt = Date.now();
+    }
     const agg = aggregateFor(row.id);
     parseErrors += agg.parseErrors;
     aggregates.set(row.id, agg);
